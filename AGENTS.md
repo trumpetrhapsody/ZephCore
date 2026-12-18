@@ -110,3 +110,23 @@ mesh, the radios, the event loops, connectivity, storage, peripherals, UI and po
   does not count. A finding from reading the code that was not reproduced goes in an issue first, not a PR, unless
   a maintainer asks for the PR. Never claim hardware verification that was not done.
 - Flash and RAM delta when code is added to a common path.
+
+## Fork firmware development
+
+- Use `feature/<name>` for focused work, `update/<version>/<name>` for release
+  integration, and `archive/<name>` for retired experiments. Keep `dev` aligned
+  with `upstream/dev`. Use separate feature branches based on upstream `dev`
+  for proposed contributions. Base a deployable fork release on a validated
+  upstream release and tag its source before producing firmware.
+- Keep configured TX power intact when a battery limit is in effect. Enforce
+  that limit in the path that configures each transmission.
+- Use the shared shutdown steps and keep recovery policy separate from the
+  mechanism that puts the board to sleep. Intentional manual shutdown retains
+  System OFF. The first autonomous recovery mechanism uses System ON and a
+  controlled reboot.
+- Keep voltage averaging, multiple derating stages, and System OFF LPCOMP
+  recovery in the backlog. Hardware-specific wake work requires physical
+  validation before deployment.
+- Run baseline and feature builds for affected and stock targets. Document
+  physical and automated results separately and keep the deployed repeater
+  available until migration and rollback are ready.
