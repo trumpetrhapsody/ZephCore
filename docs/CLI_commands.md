@@ -745,5 +745,6 @@ initial reading is below the recovery threshold or unavailable.
 - `set shutdown.recovery manual` selects System OFF for automatic shutdown.
   The separate `poweroff` command always uses the manual System OFF path.
 - `get autoshutdown` or `get shutdown.recovery` reports the policy and its
-  recovery voltage. After recovery, the existing shutdown reason status
+  recovery voltage. A saved periodic setting inhibits auto-shutdown if the
+  board lacks periodic recovery support. After recovery, the shutdown reason status
   reports the low-voltage event.
