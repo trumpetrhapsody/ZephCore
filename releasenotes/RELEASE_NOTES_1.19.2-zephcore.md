@@ -37,3 +37,4 @@ hour, whatever the target.
 - A repeater follows 16 requesters, in memory only: after a restart it finds a sweeper again within about 2 hours.
 
 - Server roles can opt into battery-based TX derating with `set tx.derate`.
+- Servers can opt into auto-shutdown and periodic battery recovery on supported boards.

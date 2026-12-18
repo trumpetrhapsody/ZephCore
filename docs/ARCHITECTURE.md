@@ -1619,3 +1619,14 @@ mesh deadlines. The adapter applies the cap after the configured power and
 board limit, at modem configuration. The sender rejects a transmission if
 its modem configuration fails. Server prefs store the entry threshold,
 hysteresis and ceiling under `zc`; a zero threshold disables sampling.
+
+### Server low-voltage recovery
+
+Server roles use the existing auto-shutdown threshold in prefs.json, off by
+default. With periodic recovery configured, the main thread completes any
+active transmission and stops mesh work. The board adapter applies the shared
+power-off peripheral steps. A board must declare that the switched rails can
+be released while the MCU and ADC stay powered. The main thread then sleeps
+between ADC samples and reboots on confirmed recovery. Startup checks the
+battery before starting the mesh. The shutdown reason marker bridges the
+reboot so the startup check can apply recovery hysteresis.

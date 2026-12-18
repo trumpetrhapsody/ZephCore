@@ -91,6 +91,7 @@
 	 * through System OFF. Upstream RAK3401Board::initiateShutdown(). LLD 10 §26. */
 	poweroff_gpios: poweroff-gpios {
 		compatible = "zephcore,poweroff-gpios";
+		periodic-recovery;
 		gpios = <&gpio0 21 GPIO_ACTIVE_HIGH>,  /* SKY66122 CSD+CPS */
 			<&gpio1 2 GPIO_ACTIVE_HIGH>;   /* WB_IO2: 3V3_S + 5 V boost */
 	};

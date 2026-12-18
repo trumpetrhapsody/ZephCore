@@ -4,6 +4,7 @@
  */
 
 #include "LoRaRadio.h"
+#include <mesh/Maintenance.h>
 #include "radio_common.h"
 #include "pm_sleep_guard.h"
 #include <mesh/MeshCore.h>   /* MAX_TRANS_UNIT */
@@ -553,7 +554,7 @@ void LoRaRadio::sampleBatteryTxLimit()
 uint32_t LoRaRadio::msUntilBatteryTxSample() const
 {
 	if (!_prefs || !_prefs->tx_derate_mv) {
-		return UINT32_MAX;
+		return MAINTENANCE_IDLE;
 	}
 	const uint32_t elapsed = k_uptime_get_32() - _battery_tx_sample_ms;
 	return elapsed >= BatteryTxPolicy::SAMPLE_MS ? 0 : BatteryTxPolicy::SAMPLE_MS - elapsed;
@@ -591,6 +592,16 @@ void LoRaRadio::begin()
 
 	LOG_INF("radio started: freq=%u bw=%u sf=%u cr=%u pwr=%d",
 		freq, bw_khz, sf, cr, tx_pwr);
+}
+
+void LoRaRadio::prepareForPowerDown()
+{
+	/* The main loop has stopped admitting sends. The TX worker finishes
+	 * the in-flight frame and any RX re-arm before releasing _tx_active. */
+	while (isTxActive()) {
+		k_sleep(K_MSEC(10));
+	}
+	hwCancelReceive();
 }
 
 void LoRaRadio::reconfigure()

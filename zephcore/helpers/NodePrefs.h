@@ -9,6 +9,7 @@
 #pragma once
 
 #include "BatteryTxPolicy.h"
+#include "BatteryShutdownPolicy.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -259,6 +260,8 @@ struct NodePrefs {
 	 * 3300 to 3200 mV; a stored 3300 without it is the old default and
 	 * becomes 3200 once (PrefsJson, the legacy loader). */
 	uint8_t auto_shutdown_set;
+	uint16_t shutdown_recovery_hyst_mv;
+	uint8_t shutdown_periodic_recovery;
 	uint16_t tx_derate_mv;          // 0 disables TX derating
 	uint16_t tx_derate_hyst_mv;
 	int8_t tx_derate_dbm;
@@ -404,6 +407,10 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 		p->tx_derate_hyst_mv = 150;
 		p->tx_derate_dbm = 13;
 	}
+	p->shutdown_periodic_recovery = saneBool<uint8_t>(p->shutdown_periodic_recovery, 0);
+	if (!BatteryShutdownPolicy::validSettings(p->auto_shutdown_mv, p->shutdown_recovery_hyst_mv)) {
+		p->shutdown_recovery_hyst_mv = 100;
+	}
 	p->auto_shutdown_set   = saneBool<uint8_t>(p->auto_shutdown_set, 0);
 	p->rx_duty_cycle       = saneBool<uint8_t>(p->rx_duty_cycle, 0);
 	p->leds_disabled       = saneBool<uint8_t>(p->leds_disabled, 0);
@@ -503,6 +510,7 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->sf = mesh::LoRaConfig::SPREADING_FACTOR;
 	prefs->cr = mesh::LoRaConfig::CODING_RATE;   /* 5-8 = CR 4/5 through 4/8 */
 	prefs->tx_power_dbm = mesh::LoRaConfig::TX_POWER_DBM;
+	prefs->shutdown_recovery_hyst_mv = 100;
 	prefs->tx_derate_mv = 0;
 	prefs->tx_derate_hyst_mv = 150;
 	prefs->tx_derate_dbm = 13;

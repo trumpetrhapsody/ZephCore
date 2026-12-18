@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/toolchain.h>
 
@@ -34,6 +35,12 @@ const char *zephcore_shutdown_reason_str(uint8_t reason);
 /* Every load down, LoRa held in reset, the wake button armed, the power latch
  * released last, then System OFF. Does not return. */
 FUNC_NORETURN void zephcore_power_off(void);
+
+/* True if switched loads can be powered down while the ADC stays usable. */
+bool zephcore_periodic_recovery_supported(void);
+
+/* Quiesce loads before a System ON recovery wait; the mesh must be stopped. */
+void zephcore_prepare_periodic_recovery(void);
 
 /* The UI's part (heartbeat LED, display), run first. Weak no-op here; the UI
  * builds provide it. */

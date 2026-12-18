@@ -254,6 +254,9 @@ protected:
 		def("twin", _p->twin_guard);
 		def("fwd_filter", _p->fwd_filter);
 		def("fwd_sweep", _p->fwd_sweep);
+		def("auto_off_mv", _p->auto_shutdown_mv);
+		def("shutdown_hyst", _p->shutdown_recovery_hyst_mv);
+		def("periodic_wake", _p->shutdown_periodic_recovery);
 		def("tx_derate_mv", _p->tx_derate_mv);
 		def("tx_derate_hyst", _p->tx_derate_hyst_mv);
 		def("tx_derate_dbm", _p->tx_derate_dbm);

@@ -733,3 +733,17 @@ four radio parameters together, since they are one interop-critical set.
 
 During startup, an enabled policy caps the first transmission when the
 initial reading is below the recovery threshold or unavailable.
+
+### Server low-voltage shutdown and recovery
+
+- `set autoshutdown 3400` enables automatic shutdown after three samples
+  below 3400 mV, taken 30 seconds apart on battery power. A threshold of 0
+  disables automatic shutdown.
+- `set shutdown.recovery periodic 100` selects System ON recovery on a
+  supported board. With a cutoff of 3400 mV, the node reboots after three
+  samples at or above 3500 mV, taken 60 seconds apart while asleep.
+- `set shutdown.recovery manual` selects System OFF for automatic shutdown.
+  The separate `poweroff` command always uses the manual System OFF path.
+- `get autoshutdown` or `get shutdown.recovery` reports the policy and its
+  recovery voltage. After recovery, the existing shutdown reason status
+  reports the low-voltage event.

@@ -25,6 +25,7 @@ extern "C" void power_diag_line(int n, char *out, size_t cap);  /* TEMPORARY: he
 #include <helpers/TxtDataHelpers.h>
 #include <helpers/AdvertDataHelpers.h>
 #include <adapters/board/ZephyrBoard.h>
+#include <adapters/board/zephyr_poweroff.h>
 #include <adapters/gps/ZephyrGPSManager.h>
 #include <helpers/gps_cli_text.h>
 #ifdef CONFIG_ZEPHCORE_RADIACODE
@@ -409,6 +410,54 @@ void CommonCLI::scheduleReboot(uint8_t type)
  * <value>`). */
 void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, char* reply) {
 #if defined(ZC_SERVER_CLI) && defined(ZEPHCORE_LORA)
+	constexpr char set_shutdown[] = "set autoshutdown ";
+	constexpr char set_recovery[] = "set shutdown.recovery ";
+	const bool change_shutdown = strncmp(command, set_shutdown, sizeof(set_shutdown) - 1) == 0;
+	const bool change_recovery = strncmp(command, set_recovery, sizeof(set_recovery) - 1) == 0;
+	if (change_shutdown || change_recovery || strcmp(command, "get autoshutdown") == 0 ||
+	    strcmp(command, "get shutdown.recovery") == 0) {
+		const size_t cap = replyCap(sender_timestamp);
+		if (!IS_ENABLED(CONFIG_POWEROFF) || server_radio_for_prefs(_prefs) != &lora_radio) {
+			snprintf(reply, cap, "Auto-shutdown unavailable");
+			return;
+		}
+		if (change_shutdown) {
+			long cutoff;
+			if (!cliNum(command + sizeof(set_shutdown) - 1, 0, &cutoff) ||
+			    !BatteryShutdownPolicy::validSettings(cutoff, _prefs->shutdown_recovery_hyst_mv)) {
+				snprintf(reply, cap, "Use 0 (off) or 2900-4200 mV; cutoff plus hysteresis must be <= 4300 mV");
+				return;
+			}
+			_prefs->auto_shutdown_mv = cutoff;
+			savePrefs();
+		}
+		if (change_recovery) {
+			const char *arg = cliSkipSpace(command + sizeof(set_recovery) - 1);
+			if (strcmp(arg, "manual") == 0) {
+				_prefs->shutdown_periodic_recovery = 0;
+			} else {
+				long hysteresis;
+				if (strncmp(arg, "periodic ", 9) != 0 || !cliNum(arg + 9, 100, &hysteresis) ||
+				    !BatteryShutdownPolicy::validSettings(_prefs->auto_shutdown_mv, hysteresis)) {
+					snprintf(reply, cap, "Use manual or periodic <hysteresis mV>; recovery must be <= 4300 mV");
+					return;
+				}
+				if (!zephcore_periodic_recovery_supported()) {
+					snprintf(reply, cap, "Periodic recovery unavailable on this board");
+					return;
+				}
+				_prefs->shutdown_periodic_recovery = 1;
+				_prefs->shutdown_recovery_hyst_mv = hysteresis;
+			}
+			savePrefs();
+		}
+		const bool periodic = _prefs->shutdown_periodic_recovery && zephcore_periodic_recovery_supported();
+		snprintf(reply, cap, "autoshutdown %u mV (0=off); %s; recovery %u mV",
+			 _prefs->auto_shutdown_mv, periodic ? "periodic" : "manual",
+			 periodic && _prefs->auto_shutdown_mv ?
+			 _prefs->auto_shutdown_mv + _prefs->shutdown_recovery_hyst_mv : 0);
+		return;
+	}
 	constexpr char set_derate[] = "set tx.derate ";
 	if (strcmp(command, "get tx.derate") == 0 ||
 	    strncmp(command, set_derate, sizeof(set_derate) - 1) == 0) {

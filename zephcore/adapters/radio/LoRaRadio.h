@@ -119,6 +119,7 @@ public:
 	int8_t getConfiguredTxPower() const;
 	int8_t getEffectiveTxPower() const;
 	void sampleBatteryTxLimit();
+	void prepareForPowerDown();
 	uint32_t msUntilBatteryTxSample() const;
 	bool batteryTxDerated() const { return atomic_get(&_battery_tx_ceiling) != INT8_MAX; }
 	bool isTxActive() const override { return atomic_get(&_tx_active) != 0; }
