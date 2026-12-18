@@ -323,6 +323,12 @@ static void process_cli_commands(void)
 #ifdef ZEPHCORE_LORA
 static BatteryShutdownPolicy shutdown_policy;
 static uint32_t shutdown_sample_ms;
+
+static bool server_shutdown_enabled(const NodePrefs &prefs)
+{
+	return IS_ENABLED(CONFIG_POWEROFF) && prefs.auto_shutdown_mv &&
+	       (!prefs.shutdown_periodic_recovery || zephcore_periodic_recovery_supported());
+}
 #endif
 
 /* Maintenance deadline expired — wake the mesh loop to run the pass. */
@@ -347,7 +353,7 @@ static void arm_maintenance_wake(void)
 			next = mesh::maintenanceSooner(next, server_role->mesh_b->msUntilNextMaintenance());
 		}
 
-		if (server_role->prefs->auto_shutdown_mv) {
+		if (server_shutdown_enabled(*server_role->prefs)) {
 			uint32_t elapsed = k_uptime_get_32() - shutdown_sample_ms;
 			uint32_t wait = elapsed >= BatteryShutdownPolicy::SAMPLE_MS ? 0 :
 				BatteryShutdownPolicy::SAMPLE_MS - elapsed;
@@ -580,7 +586,7 @@ static void low_voltage_shutdown(const NodePrefs &prefs, bool running)
 	}
 	zephcore_shutdown_reason_save(ZC_SHUTDOWN_LOW_VOLTAGE);
 
-	if (!prefs.shutdown_periodic_recovery || !zephcore_periodic_recovery_supported()) {
+	if (!prefs.shutdown_periodic_recovery) {
 		zephcore_power_off();
 	}
 
@@ -605,7 +611,7 @@ static void check_server_battery()
 {
 	const auto &prefs = *server_role->prefs;
 	const uint32_t now = k_uptime_get_32();
-	if (!prefs.auto_shutdown_mv || now - shutdown_sample_ms < BatteryShutdownPolicy::SAMPLE_MS) {
+	if (!server_shutdown_enabled(prefs) || now - shutdown_sample_ms < BatteryShutdownPolicy::SAMPLE_MS) {
 		return;
 	}
 	shutdown_sample_ms = now;
@@ -881,8 +887,11 @@ int server_main(const ServerRole &role)
 	 * Every role binds this way; begin() refuses to start without it. */
 	data_store.loadPrefs(*role.prefs);
 	zephyr_board.setAdcMultiplier(role.prefs->adc_multiplier);
+	if (role.prefs->shutdown_periodic_recovery && !zephcore_periodic_recovery_supported()) {
+		LOG_WRN("Periodic recovery unavailable: automatic shutdown inhibited");
+	}
 	shutdown_sample_ms = k_uptime_get_32();
-	if (role.prefs->shutdown_periodic_recovery && zephcore_periodic_recovery_supported() &&
+	if (role.prefs->shutdown_periodic_recovery && server_shutdown_enabled(*role.prefs) &&
 	    BatteryShutdownPolicy::bootNeedsSleep(zephyr_board.getBattMilliVolts(),
 		role.prefs->auto_shutdown_mv, role.prefs->shutdown_recovery_hyst_mv,
 		sdr == ZC_SHUTDOWN_LOW_VOLTAGE, zephyr_board.isExternalPowered())) {

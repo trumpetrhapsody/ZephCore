@@ -446,7 +446,11 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, ch
 			}
 			savePrefs();
 		}
-		const bool periodic = _prefs->shutdown_periodic_recovery && zephcore_periodic_recovery_supported();
+		if (_prefs->shutdown_periodic_recovery && !zephcore_periodic_recovery_supported()) {
+			snprintf(reply, cap, "Periodic recovery unavailable; auto-shutdown inhibited");
+			return;
+		}
+		const bool periodic = _prefs->shutdown_periodic_recovery;
 		snprintf(reply, cap, "autoshutdown %u mV (0=off); %s; recovery %u mV",
 			 _prefs->auto_shutdown_mv, periodic ? "periodic" : "manual",
 			 periodic && _prefs->auto_shutdown_mv ?
