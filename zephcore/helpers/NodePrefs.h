@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "BatteryTxPolicy.h"
+
 #include <stdint.h>
 #include <string.h>
 #include "LoRaConfig.h"
@@ -257,6 +259,9 @@ struct NodePrefs {
 	 * 3300 to 3200 mV; a stored 3300 without it is the old default and
 	 * becomes 3200 once (PrefsJson, the legacy loader). */
 	uint8_t auto_shutdown_set;
+	uint16_t tx_derate_mv;          // 0 disables TX derating
+	uint16_t tx_derate_hyst_mv;
+	int8_t tx_derate_dbm;
 	uint8_t v_contact_enabled;      // v-contact (loopback admin chat via BLE/USB); 1 = on (default)
 	uint16_t v_battery_alert_mv;    // 0 = alert off; 0xFFFF = board default (auto_shutdown+200); else mV
 	/* App-owned ContactInfo.flags byte for the v-contact.  The v-contact never
@@ -394,6 +399,11 @@ static inline void sanitizeNodePrefs(NodePrefs* p) {
 	p->gps_guard           = saneBool<uint8_t>(p->gps_guard, 1);
 	if (p->gps_fence < -1 || p->gps_fence > 20000000) p->gps_fence = -1;
 	if (p->gps_first_fix < -1 || p->gps_first_fix > 86400) p->gps_first_fix = -1;
+	if (!BatteryTxPolicy::validSettings(p->tx_derate_mv, p->tx_derate_hyst_mv, p->tx_derate_dbm)) {
+		p->tx_derate_mv = 0;
+		p->tx_derate_hyst_mv = 150;
+		p->tx_derate_dbm = 13;
+	}
 	p->auto_shutdown_set   = saneBool<uint8_t>(p->auto_shutdown_set, 0);
 	p->rx_duty_cycle       = saneBool<uint8_t>(p->rx_duty_cycle, 0);
 	p->leds_disabled       = saneBool<uint8_t>(p->leds_disabled, 0);
@@ -493,6 +503,9 @@ static inline void initNodePrefs(NodePrefs* prefs) {
 	prefs->sf = mesh::LoRaConfig::SPREADING_FACTOR;
 	prefs->cr = mesh::LoRaConfig::CODING_RATE;   /* 5-8 = CR 4/5 through 4/8 */
 	prefs->tx_power_dbm = mesh::LoRaConfig::TX_POWER_DBM;
+	prefs->tx_derate_mv = 0;
+	prefs->tx_derate_hyst_mv = 150;
+	prefs->tx_derate_dbm = 13;
 	prefs->disable_fwd = 0;
 	prefs->advert_interval = 0;       // 0 = periodic local advert off; else minutes = value * 2
 	prefs->flood_advert_interval = 47;  // hours

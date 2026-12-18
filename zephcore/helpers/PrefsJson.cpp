@@ -254,6 +254,9 @@ protected:
 		def("twin", _p->twin_guard);
 		def("fwd_filter", _p->fwd_filter);
 		def("fwd_sweep", _p->fwd_sweep);
+		def("tx_derate_mv", _p->tx_derate_mv);
+		def("tx_derate_hyst", _p->tx_derate_hyst_mv);
+		def("tx_derate_dbm", _p->tx_derate_dbm);
 		def("rad", _p->rad_on);
 		def("rad_int", _p->rad_duty);
 	}

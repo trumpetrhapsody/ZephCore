@@ -720,3 +720,16 @@ four radio parameters together, since they are one interop-critical set.
 - **Adaptive contention window** — `txdelay`, `rxdelay`, and `direct.txdelay` are accepted and stored for Arduino prefs compatibility but have no effect. Use `get txdelay` to see the contention estimate and the current slot window. `get/set backoff.multiplier` were removed in 1.18.3 together with the per-copy delay they tuned.
 - **Region load mode** — after `region load`, every line received is parsed as a region entry until a blank line is sent. The loaded map is only committed to the live region tree at that point; use `region save` to persist it. Region rows must be indented by at least one space, so an **unindented line that starts with a name character aborts the mode and is executed as a normal command** — the escape hatch if a `region load` is started by accident or a client dies mid-transfer. An abort discards the partial map, leaving the live region tree untouched. The exported wildcard header line `*` stays unindented and is ignored as before, so pasting the output of `region` still loads cleanly.
 - **Reboot delay** — `start dfu`, `start ota` (nRF52 BLE-DFU path only), `start gdfu.proxy`, `reboot`, `poweroff`, `clkreboot` and `erase` defer the reset by **2 seconds** so the reply can be transmitted over LoRa first. On a companion the handler then keeps deferring in 20 ms steps until the BLE/USB transport has drained, up to a further 3 s grace. On ESP32 `start ota` starts the WiFi OTA server or opens the BLE OTA window and does **not** reboot; the reboot comes from the upload client.
+
+### Battery TX derating (server roles)
+
+- `set tx.derate 3700 150 13` enables a 13 dBm ceiling at 3700 mV, with
+  full configured power restored at 3850 mV. Three consecutive samples,
+  taken 30 seconds apart, confirm each transition during operation.
+- `get tx.derate` shows the configured thresholds, current policy state,
+  configured TX power and effective ceiling-limited TX power.
+- Set the entry threshold to 0 to disable derating. Settings persist in
+  `prefs.json`. Use `set tx` separately to set normal transmit power.
+
+During startup, an enabled policy caps the first transmission when the
+initial reading is below the recovery threshold or unavailable.

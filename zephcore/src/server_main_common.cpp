@@ -337,7 +337,11 @@ static void arm_maintenance_wake(void)
 
 #ifdef ZEPHCORE_LORA
 	if (server_role) {
-		next = server_role->mesh->msUntilNextMaintenance();
+		next = mesh::maintenanceSooner(server_role->mesh->msUntilNextMaintenance(),
+			lora_radio.msUntilBatteryTxSample());
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+		next = mesh::maintenanceSooner(next, lora_radio_b.msUntilBatteryTxSample());
+#endif
 		if (server_role->mesh_b) {
 			next = mesh::maintenanceSooner(next, server_role->mesh_b->msUntilNextMaintenance());
 		}
@@ -489,6 +493,16 @@ static const struct device *const lora_dev_b = DEVICE_DT_GET(DT_ALIAS(lora1));
 mesh::LoRaRadio lora_radio_b(lora_dev_b, zephyr_board);
 #endif
 
+mesh::LoRaRadio *server_radio_for_prefs(const NodePrefs *prefs)
+{
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+	if (server_role && prefs == server_role->prefs_b) {
+		return &lora_radio_b;
+	}
+#endif
+	return server_role && prefs == server_role->prefs ? &lora_radio : nullptr;
+}
+
 mesh::ZephyrMillisecondClock ms_clock;
 mesh::ZephyrRNG zephyr_rng;
 SimpleMeshTables mesh_tables;
@@ -568,6 +582,14 @@ static void server_event_loop(void)
 		uint32_t events = k_event_wait(&mesh_events, MESH_EVENT_ALL, false, K_FOREVER);
 		k_event_clear(&mesh_events, events);
 		loopWakeNote(events);
+
+
+#ifdef ZEPHCORE_LORA
+		lora_radio.sampleBatteryTxLimit();
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+		lora_radio_b.sampleBatteryTxLimit();
+#endif
+#endif
 
 		/* GPS state transitions must run on main thread (GNSS driver
 		 * modem_chat blocks on system work queue semaphore). */

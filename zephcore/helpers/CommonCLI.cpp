@@ -4,6 +4,11 @@
  */
 
 #include "CommonCLI.h"
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_REPEATER) || IS_ENABLED(CONFIG_ZEPHCORE_ROLE_ROOM_SERVER) || \
+    IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER) || IS_ENABLED(CONFIG_ZEPHCORE_ROLE_SENSOR)
+#include <src/server_main_common.h>
+#define ZC_SERVER_CLI 1
+#endif
 #include "battery_curve.h"
 #include "led_gate.h"
 #include "buzzer_gate.h"
@@ -403,6 +408,46 @@ void CommonCLI::scheduleReboot(uint8_t type)
  * not fold the input buffer: a value can be the second token (`password
  * <value>`). */
 void CommonCLI::handleCommand(uint32_t sender_timestamp, const char* command, char* reply) {
+#if defined(ZC_SERVER_CLI) && defined(ZEPHCORE_LORA)
+	constexpr char set_derate[] = "set tx.derate ";
+	if (strcmp(command, "get tx.derate") == 0 ||
+	    strncmp(command, set_derate, sizeof(set_derate) - 1) == 0) {
+		auto *radio = server_radio_for_prefs(_prefs);
+		const size_t cap = replyCap(sender_timestamp);
+		if (!radio) {
+			snprintf(reply, cap, "TX derating unavailable");
+			return;
+		}
+		if (command[0] == 's') {
+			const char *arg = command + sizeof(set_derate) - 1;
+			long values[3];
+			for (auto &value : values) {
+				char *end;
+				value = strtol(arg, &end, 10);
+				if (end == arg || (*end != ' ' && *end != '\0')) {
+					snprintf(reply, cap, "Usage: set tx.derate <entry mV> <hysteresis mV> <cap dBm>");
+					return;
+				}
+				arg = end;
+			}
+			if (*cliSkipSpace(arg) || !BatteryTxPolicy::validSettings(values[0], values[1], values[2])) {
+				snprintf(reply, cap, "Invalid TX derating thresholds or cap");
+				return;
+			}
+			_prefs->tx_derate_mv = values[0];
+			_prefs->tx_derate_hyst_mv = values[1];
+			_prefs->tx_derate_dbm = values[2];
+			radio->sampleBatteryTxLimit();
+			savePrefs();
+		}
+		const char *state = !_prefs->tx_derate_mv ? "off" :
+			(radio->batteryTxDerated() ? "derated" : "normal");
+		snprintf(reply, cap, "%s: entry %u mV, hysteresis %u mV, cap %d dBm; configured %d, effective %d dBm",
+			 state, _prefs->tx_derate_mv, _prefs->tx_derate_hyst_mv, _prefs->tx_derate_dbm,
+			 radio->getConfiguredTxPower(), radio->getEffectiveTxPower());
+		return;
+	}
+#endif
 	if (handleRadioCmd(sender_timestamp, command, reply)) {  // is a radio CLI command?
 		return;
 	}

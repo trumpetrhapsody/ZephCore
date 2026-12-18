@@ -1,4 +1,5 @@
 #include "test.h"
+#include <BatteryTxPolicy.h>
 #include <RoutingPolicy.h>
 #include <OffgridPolicy.h>
 #include <RateLimiter.h>
@@ -137,4 +138,40 @@ TEST(offgrid_normalize, "UNIT-OFFGRID-003", "Off-grid: a repeat flag on a mesh f
     p = offgridPrefs(868.0f, 1, 869.618f);
     offgridFreqEdited(p);
     CHECK(p.client_repeat == 0 && p.offgrid_home_freq == 0.0f && p.freq == 868.0f);
+}
+
+TEST(battery_tx_limit, "UNIT-POLICY-BATTERY-001", "Battery TX cap confirms crossings and preserves lower power requests") {
+    BatteryTxPolicy policy;
+    policy.sample(3900, 3700, 150);
+    CHECK(!policy.derated());
+    policy.sample(3700, 3700, 150);
+    policy.sample(3690, 3700, 150);
+    policy.sample(3701, 3700, 150);
+    CHECK(!policy.derated());
+    for (int i = 0; i < 3; ++i) policy.sample(3700, 3700, 150);
+    CHECK(policy.derated());
+    CHECK(BatteryTxPolicy::limit(22, 13) == 13);
+    CHECK(BatteryTxPolicy::limit(10, 13) == 10);
+    policy.sample(3850, 3700, 150);
+    policy.sample(0, 3700, 150);
+    policy.sample(3850, 3700, 150);
+    policy.sample(3850, 3700, 150);
+    CHECK(policy.derated());
+    policy.sample(3850, 3700, 150);
+    CHECK(!policy.derated());
+}
+
+TEST(battery_tx_start, "UNIT-POLICY-BATTERY-002", "Derating starts conservatively and validates settings") {
+    BatteryTxPolicy policy;
+    policy.sample(3800, 3700, 150);
+    CHECK(policy.derated());
+    policy.sample(0, 0, 150);
+    CHECK(!policy.derated());
+    policy.sample(0, 3700, 150);
+    CHECK(policy.derated());
+    CHECK(BatteryTxPolicy::validSettings(3700, 150, 13));
+    CHECK(BatteryTxPolicy::validSettings(0, 150, 13));
+    CHECK(!BatteryTxPolicy::validSettings(3700, 0, 13));
+    CHECK(!BatteryTxPolicy::validSettings(4900, 150, 13));
+    CHECK(!BatteryTxPolicy::validSettings(3700, 150, 31));
 }

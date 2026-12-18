@@ -117,6 +117,10 @@ public:
 	uint16_t getActivePreambleLength() const;
 	uint8_t getActiveSyncWord() const;
 	int8_t getConfiguredTxPower() const;
+	int8_t getEffectiveTxPower() const;
+	void sampleBatteryTxLimit();
+	uint32_t msUntilBatteryTxSample() const;
+	bool batteryTxDerated() const { return atomic_get(&_battery_tx_ceiling) != INT8_MAX; }
 	bool isTxActive() const override { return atomic_get(&_tx_active) != 0; }
 
 	/* Duty-cycle false-preamble re-arms, counted by the driver (each one
@@ -244,9 +248,14 @@ private:
 	/* Shared body for configureRx()/configureTx(): builds the modem config for
 	 * the given direction, honours the params-unchanged and direction-only
 	 * fast paths, then programs the radio via hwConfigure(). */
-	void configure(bool tx);
+	bool configure(bool tx);
+	BatteryTxPolicy _battery_tx_policy;
+	atomic_t _battery_tx_ceiling = INT8_MAX;
+	uint32_t _battery_tx_sample_ms = 0;
+	uint16_t _battery_tx_entry = 0;
+	uint16_t _battery_tx_hyst = 0;
 	void configureRx();
-	void configureTx();
+
 	/* Body of startSendRaw()/startSendRawNoLbt(); lbt = false skips the
 	 * driver's LBT CAD for this one transmit (cad.ceiling). */
 	bool sendRaw(const uint8_t *bytes, int len, bool lbt);

@@ -15,7 +15,7 @@ static inline void ui_push_radio_state(mesh::LoRaRadio &radio)
 {
 	ui_set_radio_params(radio.getActiveFrequencyHz(), radio.getActiveSpreadingFactor(),
 			    radio.getActiveBandwidthKHzX10(), radio.getActiveCodingRate(),
-			    radio.getConfiguredTxPower(), radio.getNoiseFloor());
+			    radio.getEffectiveTxPower(), radio.getNoiseFloor());
 	ui_set_radio_runtime(radio.getActiveSyncWord(), radio.getActivePreambleLength(),
 			     radio.isRxDutyCycleEnabled(), radio.isRadioReady(),
 			     radio.isInRecvMode(), radio.isTxActive());

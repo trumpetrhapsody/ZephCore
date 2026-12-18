@@ -344,13 +344,7 @@ void LoRaRadio::buildModemConfig(struct lora_modem_config &cfg, bool tx)
 	cfg.datarate = (enum lora_datarate)sf;
 	cfg.coding_rate = cr_to_enum(cr);
 	cfg.preamble_len = preambleLengthForSF(sf);
-	cfg.tx_power = (int8_t)_prefs->tx_power_dbm;
-#ifdef CONFIG_ZEPHCORE_MAX_TX_POWER_DBM
-	if (cfg.tx_power > CONFIG_ZEPHCORE_MAX_TX_POWER_DBM) {
-		cfg.tx_power = CONFIG_ZEPHCORE_MAX_TX_POWER_DBM;
-	}
-#endif
-	if (cfg.tx_power < -9) cfg.tx_power = -9;
+	cfg.tx_power = getEffectiveTxPower();
 
 	cfg.tx = tx;
 	cfg.iq_inverted = false;
@@ -465,7 +459,7 @@ static bool onlyDirectionDiffers(const struct lora_modem_config &a,
 	       a.tx != b.tx;
 }
 
-void LoRaRadio::configure(bool tx)
+bool LoRaRadio::configure(bool tx)
 {
 	struct lora_modem_config cfg;
 	buildModemConfig(cfg, tx);
@@ -475,7 +469,8 @@ void LoRaRadio::configure(bool tx)
 	/* cad.ceiling: the driver's CAD mode changes, to none for one transmit or
 	 * back to LBT after it. lora_config() wants the chip at rest (SX126x
 	 * refuses it from RX), so walk it through REST as reconfigure() does. */
-	if (cfg.cad.mode != LORA_CAD_MODE_LBT || _lbt_off_in_driver) {
+	if (cfg.cad.mode != LORA_CAD_MODE_LBT || _lbt_off_in_driver ||
+	    (_config_cached && cfg.tx_power != _last_cfg.tx_power)) {
 		hwCancelReceive();
 		atomic_set(&_in_recv_mode, 0);
 		bool ok = hwConfigure(cfg);
@@ -488,12 +483,12 @@ void LoRaRadio::configure(bool tx)
 		LOG_INF("%s: LBT %s for cad.ceiling%s", who,
 			cfg.cad.mode == LORA_CAD_MODE_LBT ? "restored" : "off",
 			ok ? "" : " (config failed, retried next time)");
-		return;
+		return ok;
 	}
 
 	if (_config_cached && configParamsEqual(cfg, _last_cfg)) {
 		LOG_DBG("%s: params unchanged, skipping hwConfigure", who);
-		return;
+		return true;
 	}
 
 	/* Fast path: only the TX/RX direction changed, so skip lora_config(); the
@@ -501,7 +496,7 @@ void LoRaRadio::configure(bool tx)
 	if (_config_cached && onlyDirectionDiffers(cfg, _last_cfg)) {
 		LOG_DBG("%s: direction-only change, skip hwConfigure", who);
 		_last_cfg = cfg;
-		return;
+		return true;
 	}
 
 	if (!tx) {
@@ -516,6 +511,7 @@ void LoRaRadio::configure(bool tx)
 	} else {
 		_config_cached = false;
 	}
+	return _config_cached;
 }
 
 bool LoRaRadio::hwConfigure(const struct lora_modem_config &cfg)
@@ -530,7 +526,38 @@ bool LoRaRadio::hwConfigure(const struct lora_modem_config &cfg)
 }
 
 void LoRaRadio::configureRx() { configure(false); }
-void LoRaRadio::configureTx() { configure(true); }
+int8_t LoRaRadio::getEffectiveTxPower() const
+{
+	return BatteryTxPolicy::limit(getConfiguredTxPower(), atomic_get(&_battery_tx_ceiling));
+}
+
+void LoRaRadio::sampleBatteryTxLimit()
+{
+	const uint16_t entry = _prefs->tx_derate_mv;
+	const uint16_t hyst = _prefs->tx_derate_hyst_mv;
+	const uint32_t now = k_uptime_get_32();
+
+	if (entry != _battery_tx_entry || hyst != _battery_tx_hyst) {
+		_battery_tx_policy = {};
+		_battery_tx_entry = entry;
+		_battery_tx_hyst = hyst;
+		_battery_tx_sample_ms = now - BatteryTxPolicy::SAMPLE_MS;
+	}
+	if (entry && now - _battery_tx_sample_ms >= BatteryTxPolicy::SAMPLE_MS) {
+		_battery_tx_sample_ms = now;
+		_battery_tx_policy.sample(_board->getBattMilliVolts(), entry, hyst);
+	}
+	atomic_set(&_battery_tx_ceiling, _battery_tx_policy.derated() ? _prefs->tx_derate_dbm : INT8_MAX);
+}
+
+uint32_t LoRaRadio::msUntilBatteryTxSample() const
+{
+	if (!_prefs || !_prefs->tx_derate_mv) {
+		return UINT32_MAX;
+	}
+	const uint32_t elapsed = k_uptime_get_32() - _battery_tx_sample_ms;
+	return elapsed >= BatteryTxPolicy::SAMPLE_MS ? 0 : BatteryTxPolicy::SAMPLE_MS - elapsed;
+}
 
 /* ── Lifecycle ────────────────────────────────────────────────────────── */
 
@@ -541,6 +568,7 @@ void LoRaRadio::begin()
 		return;
 	}
 
+	sampleBatteryTxLimit();
 	startTxThread();
 
 	if (!device_is_ready(_dev)) {
@@ -842,11 +870,11 @@ bool LoRaRadio::sendRaw(const uint8_t *bytes, int len, bool lbt)
 	_board->onBeforeTransmit();
 	_last_tx_start_ms = k_uptime_get_32();
 
-	/* LBT: stay in RX (no cancel) so the driver's send_async takes its
+	/* LBT: normally stay in RX (no cancel) so the driver's send_async takes its
 	 * RX->TX entry and restores RX itself on CAD-busy. Without LBT,
 	 * configure() takes the chip out of RX for the mode change. */
 	_lbt_off = !lbt;
-	configureTx();
+	const bool configured = configure(true);
 	_lbt_off = false;
 
 	memcpy(_tx_buf, bytes, len);
@@ -855,7 +883,7 @@ bool LoRaRadio::sendRaw(const uint8_t *bytes, int len, bool lbt)
 	_tx_len = (uint16_t)len;
 	k_poll_signal_reset(&_tx_signal);
 
-	int ret = hwSendAsync(_tx_buf, (uint32_t)len, &_tx_signal);
+	int ret = configured ? hwSendAsync(_tx_buf, (uint32_t)len, &_tx_signal) : -EIO;
 	if (ret < 0) {
 		if (ret == -EBUSY) {
 			/* LBT refused (channel busy): the designed outcome, the
