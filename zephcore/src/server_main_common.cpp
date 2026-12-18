@@ -604,6 +604,11 @@ static void low_voltage_shutdown(const NodePrefs &prefs, bool running)
 		radiacode_set_enabled(false);
 	}
 #endif
+	if (gps_is_enabled()) {
+		gps_enable(false);
+	} else {
+		gps_ensure_power_state(false);
+	}
 	zephcore_prepare_periodic_recovery();
 	const uint16_t target = prefs.auto_shutdown_mv + prefs.shutdown_recovery_hyst_mv;
 	LOG_INF("Low-voltage sleep: recovery at %u mV", target);
