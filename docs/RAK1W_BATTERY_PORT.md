@@ -55,3 +55,20 @@ the same radio and receive-mode settings.
 Voltage averaging, LPCOMP, comparator calibration and multi-stage caps are
 deferred. The present change requires no MeshCore application or over-the-air
 protocol changes.
+
+## Automated verification
+
+The local Linux run used ZephCore's sanitized host suite, including its
+manifest-pinned LittleFS module. The baseline passed 296 tests. The TX
+derating branch passed 298, the standalone recovery branch passed 299 and
+the combined branch passed 301.
+
+Zephyr SDK 1.0.1 built the RAK3401 1W repeater baseline and both
+contribution branches. The combined branch also built the RAK4631
+repeater, room server and sensor, and the Wio Tracker L1 companion. All
+targets generated UF2 and DFU packages. On the RAK3401 1W, the combined
+repeater build used 255,280 bytes of flash and 85,724 bytes of RAM.
+The baseline used 252,268 bytes of flash and 85,724 bytes of RAM.
+
+The fork's GitHub Actions dispatch returned HTTP 404. The test suite and
+board builds ran in local Docker instead.
