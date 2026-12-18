@@ -44,6 +44,12 @@ description: |
 compatible: "zephcore,poweroff-gpios"
 
 properties:
+  periodic-recovery:
+    type: boolean
+    description: |
+      These GPIOs can be released while the MCU and battery ADC stay powered.
+      The board supports System ON sleep with periodic battery measurement.
+
   gpios:
     type: phandle-array
     required: true

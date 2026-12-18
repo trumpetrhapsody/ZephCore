@@ -565,6 +565,16 @@ void LoRaRadio::begin()
 		freq, bw_khz, sf, cr, tx_pwr);
 }
 
+void LoRaRadio::prepareForPowerDown()
+{
+	/* The main loop has stopped admitting sends. The TX worker finishes
+	 * the in-flight frame and any RX re-arm before releasing _tx_active. */
+	while (isTxActive()) {
+		k_sleep(K_MSEC(10));
+	}
+	hwCancelReceive();
+}
+
 void LoRaRadio::reconfigure()
 {
 	hwCancelReceive();

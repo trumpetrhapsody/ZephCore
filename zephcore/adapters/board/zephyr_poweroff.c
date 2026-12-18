@@ -118,9 +118,8 @@ static void power_regulators_off(void)
 #endif
 }
 
-void zephcore_power_off(void)
+static void quiesce_loads(void)
 {
-	LOG_INF("Powering off");
 
 	/* 0. Deferred flash writes, while every rail is still up. */
 	zephcore_persist_before_off();
@@ -143,6 +142,40 @@ void zephcore_power_off(void)
 		gpio_pin_configure_dt(&lora_reset, GPIO_OUTPUT_ACTIVE);
 	}
 #endif
+
+}
+
+static void release_power_gpios(void)
+{
+#if DT_HAS_COMPAT_STATUS_OKAY(zephcore_poweroff_gpios)
+#define _PWROFF_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(zephcore_poweroff_gpios)
+	static const struct gpio_dt_spec poweroff_gpios[] = {
+		DT_FOREACH_PROP_ELEM_SEP(_PWROFF_NODE, gpios, GPIO_DT_SPEC_GET_BY_IDX, (,))
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(poweroff_gpios); i++) {
+		gpio_pin_configure_dt(&poweroff_gpios[i], GPIO_OUTPUT_INACTIVE);
+	}
+#undef _PWROFF_NODE
+#endif
+}
+
+bool zephcore_periodic_recovery_supported(void)
+{
+	return DT_PROP_OR(DT_COMPAT_GET_ANY_STATUS_OKAY(zephcore_poweroff_gpios),
+			  periodic_recovery, 0) && !DT_NODE_EXISTS(DT_ALIAS(lora1));
+}
+
+void zephcore_prepare_periodic_recovery(void)
+{
+	quiesce_loads();
+	release_power_gpios();
+}
+
+void zephcore_power_off(void)
+{
+	LOG_INF("Powering off");
+	quiesce_loads();
 
 	/* 4. Configure GPIO SENSE for sw0 button wakeup, after waiting for the
 	 * user to release any held button (otherwise DETECT is already asserted
@@ -181,20 +214,7 @@ void zephcore_power_off(void)
 	/* 5. Release the board power latch, dead last: loads are already off and
 	 * step 4 has seen the button released (it is also the power-on input). On
 	 * battery this does not return; on USB we fall through to System OFF. */
-#if DT_HAS_COMPAT_STATUS_OKAY(zephcore_poweroff_gpios)
-	{
-#define _PWROFF_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(zephcore_poweroff_gpios)
-		static const struct gpio_dt_spec poweroff_gpios[] = {
-			DT_FOREACH_PROP_ELEM_SEP(_PWROFF_NODE, gpios,
-						 GPIO_DT_SPEC_GET_BY_IDX, (,))
-		};
-
-		for (size_t i = 0; i < ARRAY_SIZE(poweroff_gpios); i++) {
-			gpio_pin_configure_dt(&poweroff_gpios[i], GPIO_OUTPUT_INACTIVE);
-		}
-#undef _PWROFF_NODE
-	}
-#endif
+	release_power_gpios();
 
 	/* 6. System OFF. */
 #ifdef CONFIG_POWEROFF

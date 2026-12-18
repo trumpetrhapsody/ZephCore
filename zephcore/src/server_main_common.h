@@ -47,6 +47,7 @@ extern mesh::ZephyrRTCClock rtc_clock;
 #ifdef ZEPHCORE_LORA
 extern mesh::ZephyrBoard zephyr_board;
 extern mesh::LoRaRadio lora_radio;
+bool server_is_primary_prefs(const NodePrefs *prefs);
 extern mesh::ZephyrMillisecondClock ms_clock;
 extern mesh::ZephyrRNG zephyr_rng;
 extern SimpleMeshTables mesh_tables;

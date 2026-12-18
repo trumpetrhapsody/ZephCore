@@ -1,4 +1,5 @@
 #include "test.h"
+#include <BatteryShutdownPolicy.h>
 #include <RoutingPolicy.h>
 #include <OffgridPolicy.h>
 #include <RateLimiter.h>
@@ -137,4 +138,35 @@ TEST(offgrid_normalize, "UNIT-OFFGRID-003", "Off-grid: a repeat flag on a mesh f
     p = offgridPrefs(868.0f, 1, 869.618f);
     offgridFreqEdited(p);
     CHECK(p.client_repeat == 0 && p.offgrid_home_freq == 0.0f && p.freq == 868.0f);
+}
+
+TEST(battery_shutdown, "UNIT-POLICY-BATTERY-003", "Shutdown confirms low voltage and excludes external power and invalid samples") {
+    BatteryShutdownPolicy policy;
+    CHECK(!policy.shouldShutDown(3399, 0, false));
+    CHECK(!policy.shouldShutDown(3399, 3400, false));
+    CHECK(!policy.shouldShutDown(3399, 3400, false));
+    CHECK(!policy.shouldShutDown(3399, 3400, true));
+    CHECK(!policy.shouldShutDown(3399, 3400, false));
+    CHECK(!policy.shouldShutDown(0, 3400, false));
+    CHECK(!policy.shouldShutDown(3400, 3400, false));
+    CHECK(!policy.shouldShutDown(3399, 3400, false));
+    CHECK(!policy.shouldShutDown(3399, 3400, false));
+    CHECK(policy.shouldShutDown(3399, 3400, false));
+}
+
+TEST(battery_recovery, "UNIT-POLICY-BATTERY-004", "Recovery confirms hysteresis and boot guards against voltage falling again") {
+    BatteryShutdownPolicy recovery;
+    CHECK(!recovery.recovered(3499, 3500));
+    CHECK(!recovery.recovered(3500, 3500));
+    CHECK(!recovery.recovered(3500, 3500));
+    CHECK(!recovery.recovered(4301, 3500));
+    CHECK(!recovery.recovered(3500, 3500));
+    CHECK(!recovery.recovered(3500, 3500));
+    CHECK(recovery.recovered(3500, 3500));
+    CHECK(BatteryShutdownPolicy::bootNeedsSleep(3499, 3400, 100, true, false));
+    CHECK(!BatteryShutdownPolicy::bootNeedsSleep(3500, 3400, 100, true, false));
+    CHECK(!BatteryShutdownPolicy::bootNeedsSleep(3499, 3400, 100, false, false));
+    CHECK(BatteryShutdownPolicy::bootNeedsSleep(3399, 3400, 100, false, false));
+    CHECK(!BatteryShutdownPolicy::bootNeedsSleep(3399, 3400, 100, false, true));
+    CHECK(!BatteryShutdownPolicy::validSettings(4200, 150));
 }

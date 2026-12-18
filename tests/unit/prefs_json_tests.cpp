@@ -193,3 +193,20 @@ TEST(pjson_tz_fraction, "UNIT-PJSON-009", "A quarter-hour timezone survives pref
     CHECK(companionPrefsFromJson(q, u));
     CHECK(q.tz_offset == 5.5f);
 }
+
+TEST(pjson_server_battery, "UNIT-PJSON-BATTERY-001", "Server battery settings persist and old prefs retain off defaults") {
+    NodePrefs p = defaults();
+    p.auto_shutdown_mv = 3400;
+    p.shutdown_recovery_hyst_mv = 100;
+    p.shutdown_periodic_recovery = 1;
+    MemStream file;
+    CHECK(serverPrefsToJson(p, file));
+    NodePrefs restored = defaults();
+    CHECK(serverPrefsFromJson(restored, file));
+    CHECK(restored.auto_shutdown_mv == 3400);
+    CHECK(restored.shutdown_recovery_hyst_mv == 100 && restored.shutdown_periodic_recovery == 1);
+    NodePrefs legacy = defaults();
+    MemStream old("{name:\"Repeater\"}");
+    CHECK(serverPrefsFromJson(legacy, old));
+    CHECK(!legacy.auto_shutdown_mv && !legacy.shutdown_periodic_recovery);
+}

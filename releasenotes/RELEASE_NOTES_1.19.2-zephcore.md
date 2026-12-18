@@ -35,3 +35,5 @@ hour, whatever the target.
   **`filter`** shows how many there are and how many of their requests were held back. `filter clear` forgets them
   with the pairs.
 - A repeater follows 16 requesters, in memory only: after a restart it finds a sweeper again within about 2 hours.
+
+- Servers can opt into auto-shutdown and periodic battery recovery on supported boards.

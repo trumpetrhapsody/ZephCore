@@ -117,6 +117,9 @@ public:
 	uint16_t getActivePreambleLength() const;
 	uint8_t getActiveSyncWord() const;
 	int8_t getConfiguredTxPower() const;
+
+	void prepareForPowerDown();
+
 	bool isTxActive() const override { return atomic_get(&_tx_active) != 0; }
 
 	/* Duty-cycle false-preamble re-arms, counted by the driver (each one

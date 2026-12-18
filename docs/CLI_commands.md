@@ -720,3 +720,17 @@ four radio parameters together, since they are one interop-critical set.
 - **Adaptive contention window** — `txdelay`, `rxdelay`, and `direct.txdelay` are accepted and stored for Arduino prefs compatibility but have no effect. Use `get txdelay` to see the contention estimate and the current slot window. `get/set backoff.multiplier` were removed in 1.18.3 together with the per-copy delay they tuned.
 - **Region load mode** — after `region load`, every line received is parsed as a region entry until a blank line is sent. The loaded map is only committed to the live region tree at that point; use `region save` to persist it. Region rows must be indented by at least one space, so an **unindented line that starts with a name character aborts the mode and is executed as a normal command** — the escape hatch if a `region load` is started by accident or a client dies mid-transfer. An abort discards the partial map, leaving the live region tree untouched. The exported wildcard header line `*` stays unindented and is ignored as before, so pasting the output of `region` still loads cleanly.
 - **Reboot delay** — `start dfu`, `start ota` (nRF52 BLE-DFU path only), `start gdfu.proxy`, `reboot`, `poweroff`, `clkreboot` and `erase` defer the reset by **2 seconds** so the reply can be transmitted over LoRa first. On a companion the handler then keeps deferring in 20 ms steps until the BLE/USB transport has drained, up to a further 3 s grace. On ESP32 `start ota` starts the WiFi OTA server or opens the BLE OTA window and does **not** reboot; the reboot comes from the upload client.
+
+### Server low-voltage shutdown and recovery
+
+- `set autoshutdown 3400` enables automatic shutdown after three samples
+  below 3400 mV, taken 30 seconds apart on battery power. A threshold of 0
+  disables automatic shutdown.
+- `set shutdown.recovery periodic 100` selects System ON recovery on a
+  supported board. With a cutoff of 3400 mV, the node reboots after three
+  samples at or above 3500 mV, taken 60 seconds apart while asleep.
+- `set shutdown.recovery manual` selects System OFF for automatic shutdown.
+  The separate `poweroff` command always uses the manual System OFF path.
+- `get autoshutdown` or `get shutdown.recovery` reports the policy and its
+  recovery voltage. After recovery, the existing shutdown reason status
+  reports the low-voltage event.

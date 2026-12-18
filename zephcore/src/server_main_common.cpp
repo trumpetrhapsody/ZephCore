@@ -320,6 +320,11 @@ static void process_cli_commands(void)
 }
 #endif
 
+#ifdef ZEPHCORE_LORA
+static BatteryShutdownPolicy shutdown_policy;
+static uint32_t shutdown_sample_ms;
+#endif
+
 /* Maintenance deadline expired — wake the mesh loop to run the pass. */
 static void maintenance_timer_fn(struct k_timer *timer)
 {
@@ -340,6 +345,13 @@ static void arm_maintenance_wake(void)
 		next = server_role->mesh->msUntilNextMaintenance();
 		if (server_role->mesh_b) {
 			next = mesh::maintenanceSooner(next, server_role->mesh_b->msUntilNextMaintenance());
+		}
+
+		if (server_role->prefs->auto_shutdown_mv) {
+			uint32_t elapsed = k_uptime_get_32() - shutdown_sample_ms;
+			uint32_t wait = elapsed >= BatteryShutdownPolicy::SAMPLE_MS ? 0 :
+				BatteryShutdownPolicy::SAMPLE_MS - elapsed;
+			next = mesh::maintenanceSooner(next, wait);
 		}
 
 		if (next < delay) {
@@ -489,6 +501,11 @@ static const struct device *const lora_dev_b = DEVICE_DT_GET(DT_ALIAS(lora1));
 mesh::LoRaRadio lora_radio_b(lora_dev_b, zephyr_board);
 #endif
 
+bool server_is_primary_prefs(const NodePrefs *prefs)
+{
+	return server_role && prefs == server_role->prefs;
+}
+
 mesh::ZephyrMillisecondClock ms_clock;
 mesh::ZephyrRNG zephyr_rng;
 SimpleMeshTables mesh_tables;
@@ -550,6 +567,55 @@ static void apply_radio_prefs(mesh::LoRaRadio &radio, NodePrefs *prefs, CommonCL
 }
 #endif
 
+#ifdef ZEPHCORE_LORA
+/* The policy chooses when to stop and supplies the backend's wake voltage. */
+static void low_voltage_shutdown(const NodePrefs &prefs, bool running)
+{
+	k_timer_stop(&maintenance_timer);
+	if (running) {
+		lora_radio.prepareForPowerDown();
+#if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
+		lora_radio_b.prepareForPowerDown();
+#endif
+	}
+	zephcore_shutdown_reason_save(ZC_SHUTDOWN_LOW_VOLTAGE);
+
+	if (!prefs.shutdown_periodic_recovery || !zephcore_periodic_recovery_supported()) {
+		zephcore_power_off();
+	}
+
+#if IS_ENABLED(CONFIG_ZEPHCORE_RADIACODE)
+	if (running) {
+		radiacode_set_enabled(false);
+	}
+#endif
+	zephcore_prepare_periodic_recovery();
+	const uint16_t target = prefs.auto_shutdown_mv + prefs.shutdown_recovery_hyst_mv;
+	LOG_INF("Low-voltage sleep: recovery at %u mV", target);
+	BatteryShutdownPolicy recovery;
+	do {
+		k_sleep(K_MSEC(BatteryShutdownPolicy::SLEEP_SAMPLE_MS));
+	} while (!recovery.recovered(zephyr_board.getBattMilliVolts(), target));
+
+	LOG_INF("Battery recovery confirmed at %u mV", zephyr_board.getBattMilliVolts());
+	sys_reboot(SYS_REBOOT_COLD);
+}
+
+static void check_server_battery()
+{
+	const auto &prefs = *server_role->prefs;
+	const uint32_t now = k_uptime_get_32();
+	if (!prefs.auto_shutdown_mv || now - shutdown_sample_ms < BatteryShutdownPolicy::SAMPLE_MS) {
+		return;
+	}
+	shutdown_sample_ms = now;
+	if (shutdown_policy.shouldShutDown(zephyr_board.getBattMilliVolts(),
+					  prefs.auto_shutdown_mv, zephyr_board.isExternalPowered())) {
+		low_voltage_shutdown(prefs, true);
+	}
+}
+#endif
+
 /* Server event loop */
 static void server_event_loop(void)
 {
@@ -568,6 +634,11 @@ static void server_event_loop(void)
 		uint32_t events = k_event_wait(&mesh_events, MESH_EVENT_ALL, false, K_FOREVER);
 		k_event_clear(&mesh_events, events);
 		loopWakeNote(events);
+
+
+#ifdef ZEPHCORE_LORA
+		check_server_battery();
+#endif
 
 		/* GPS state transitions must run on main thread (GNSS driver
 		 * modem_chat blocks on system work queue semaphore). */
@@ -727,12 +798,9 @@ int server_main(const ServerRole &role)
 	zephyr_board.captureBootVoltage();
 #endif
 	/* Take the shutdown marker now, so it describes this boot only. */
-	{
-		uint8_t sdr = zephcore_shutdown_reason();
-
-		if (sdr != ZC_SHUTDOWN_NONE) {
-			LOG_INF("Last shutdown: %s", zephcore_shutdown_reason_str(sdr));
-		}
+	const uint8_t sdr = zephcore_shutdown_reason();
+	if (sdr != ZC_SHUTDOWN_NONE) {
+		LOG_INF("Last shutdown: %s", zephcore_shutdown_reason_str(sdr));
 	}
 
 	/* Restore wall-clock time from a battery-backed hardware RTC if present
@@ -812,6 +880,14 @@ int server_main(const ServerRole &role)
 	 * settings: CLI readback looked correct but the hardware stayed on EU.
 	 * Every role binds this way; begin() refuses to start without it. */
 	data_store.loadPrefs(*role.prefs);
+	zephyr_board.setAdcMultiplier(role.prefs->adc_multiplier);
+	shutdown_sample_ms = k_uptime_get_32();
+	if (role.prefs->shutdown_periodic_recovery && zephcore_periodic_recovery_supported() &&
+	    BatteryShutdownPolicy::bootNeedsSleep(zephyr_board.getBattMilliVolts(),
+		role.prefs->auto_shutdown_mv, role.prefs->shutdown_recovery_hyst_mv,
+		sdr == ZC_SHUTDOWN_LOW_VOLTAGE, zephyr_board.isExternalPowered())) {
+		low_voltage_shutdown(*role.prefs, false);
+	}
 	lora_radio.setPrefs(role.prefs);
 #if IS_ENABLED(CONFIG_ZEPHCORE_ROLE_FORWARDER)
 	/* Side b: prefs_b.json over a copy of side a, so a missing file (first
